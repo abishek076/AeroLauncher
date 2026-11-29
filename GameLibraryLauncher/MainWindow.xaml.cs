@@ -33,6 +33,7 @@ namespace MinimalGameLauncher
         private int _controllerSelectedIndex = -1;
         private GamepadButtonFlags _previousButtons;
         private bool _isTopMenuFocused = false;
+        private bool _isGameRunning = false;
         private int _topMenuIndex = 0;
 
         private System.Windows.Forms.NotifyIcon _trayIcon = null!;
@@ -91,6 +92,34 @@ namespace MinimalGameLauncher
             }
         }
 
+        private void SyncGamepadState()
+        {
+            if (_controller != null && _controller.IsConnected)
+            {
+                _previousButtons = _controller.GetState().Gamepad.Buttons;
+            }
+            else
+            {
+                _previousButtons = GamepadButtonFlags.None;
+            }
+        }
+
+        protected override void OnDeactivated(EventArgs e)
+        {
+            base.OnDeactivated(e);
+            _gamepadTimer?.Stop();
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            if (!_isGameRunning && IsVisible)
+            {
+                SyncGamepadState();
+                _gamepadTimer?.Start();
+            }
+        }
+
         private void PlayNavSound() { try { _navSound?.Play(); } catch { } }
         private void PlayLaunchSound() { try { _launchSound?.Play(); } catch { } }
 
@@ -98,10 +127,15 @@ namespace MinimalGameLauncher
         {
             Dispatcher.Invoke(() =>
             {
+                _isGameRunning = false;
                 Show();
                 WindowState = WindowState.Maximized;
                 Activate();
                 _trayIcon.Visible = false;
+
+                // Resync current button state so holding A/B as the game exits does not trigger an action
+                SyncGamepadState();
+                _gamepadTimer?.Start();
             });
         }
 
@@ -343,6 +377,12 @@ namespace MinimalGameLauncher
         {
             if (!_controller.IsConnected) return;
 
+            if (_isGameRunning || !IsVisible || !IsActive || WindowState == WindowState.Minimized)
+            {
+                SyncGamepadState();
+                return;
+            }
+
             var gamepad = _controller.GetState().Gamepad;
             var currentButtons = gamepad.Buttons;
 
@@ -527,7 +567,7 @@ namespace MinimalGameLauncher
 
         private void BtnPlayGame_Click(object? sender, RoutedEventArgs? e)
         {
-            if (_games.Count < 0 || _controllerSelectedIndex < 0 || _controllerSelectedIndex >= _games.Count)
+            if (_isGameRunning || _games.Count == 0 || _controllerSelectedIndex < 0 || _controllerSelectedIndex >= _games.Count)
                 return;
 
             var selectedGame = _games[_controllerSelectedIndex];
@@ -535,6 +575,8 @@ namespace MinimalGameLauncher
 
             if (result.Status == LaunchStatus.Launched)
             {
+                _isGameRunning = true;
+                _gamepadTimer?.Stop();
                 PlayLaunchSound();
                 Hide();
                 _trayIcon.Visible = true;
