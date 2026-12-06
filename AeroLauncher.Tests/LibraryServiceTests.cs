@@ -75,6 +75,96 @@ namespace AeroLauncher.Tests
             Assert.Equal("Game Two", reloaded[0].Title);
         }
 
+        [Fact]
+        public void PruneMissingGames_RemovesUninstalledGamesAndPersistsChanges()
+        {
+            var existingPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                @"D:\Games\Hades\Hades.exe"
+            };
+
+            var service = new LibraryService(
+                _gamesFile,
+                _settingsFile,
+                fileExists: path => existingPaths.Contains(path),
+                directoryExists: _ => true);
+
+            var games = new List<GameItem>
+            {
+                new() { Title = "Hades", ExecutablePath = @"D:\Games\Hades\Hades.exe" },
+                new() { Title = "Uninstalled Game", ExecutablePath = @"D:\Games\Deleted\game.exe" }
+            };
+            service.SaveGames(games);
+
+            List<GameItem> removed = service.PruneMissingGames(games);
+            List<GameItem> reloaded = service.LoadGames();
+
+            Assert.Single(removed);
+            Assert.Equal("Uninstalled Game", removed[0].Title);
+            Assert.Single(reloaded);
+            Assert.Equal("Hades", reloaded[0].Title);
+        }
+
+        [Fact]
+        public void PruneMissingGames_WhenDriveIsDisconnected_KeepsGameInLibrary()
+        {
+            var service = new LibraryService(
+                _gamesFile,
+                _settingsFile,
+                fileExists: _ => false,
+                directoryExists: root => !string.Equals(root, @"E:\", StringComparison.OrdinalIgnoreCase));
+
+            var games = new List<GameItem>
+            {
+                new() { Title = "External Drive Game", ExecutablePath = @"E:\Games\Cyberpunk\game.exe" }
+            };
+            service.SaveGames(games);
+
+            List<GameItem> removed = service.PruneMissingGames(games);
+
+            Assert.Empty(removed);
+            Assert.Single(games);
+        }
+
+        [Fact]
+        public void UpdateGame_WithValidId_UpdatesPropertiesAndPersistsToDisk()
+        {
+            var games = new List<GameItem>
+            {
+                new() { Title = "ROTTR", ExecutablePath = @"D:\Games\Old\ROTTR.exe" }
+            };
+            _service.SaveGames(games);
+
+            bool updated = _service.UpdateGame(
+                games,
+                games[0].Id,
+                "Rise of the Tomb Raider",
+                @"D:\Games\New\ROTTR.exe",
+                @"C:\Covers\rottr_poster.jpg",
+                @"C:\Covers\rottr_hero.jpg");
+
+            List<GameItem> reloaded = _service.LoadGames();
+
+            Assert.True(updated);
+            Assert.Single(reloaded);
+            Assert.Equal("Rise of the Tomb Raider", reloaded[0].Title);
+            Assert.Equal(@"D:\Games\New\ROTTR.exe", reloaded[0].ExecutablePath);
+            Assert.Equal(@"C:\Covers\rottr_hero.jpg", reloaded[0].HeroImagePath);
+        }
+
+        [Fact]
+        public void UpdateGame_WithUnknownId_ReturnsFalse()
+        {
+            var games = new List<GameItem>
+            {
+                new() { Title = "Hades", ExecutablePath = @"D:\Games\Hades\Hades.exe" }
+            };
+
+            bool updated = _service.UpdateGame(games, "non-existent-id", "New Title", @"D:\new.exe", null, null);
+
+            Assert.False(updated);
+        }
+
         [Theory]
         [InlineData(-1)]
         [InlineData(5)]

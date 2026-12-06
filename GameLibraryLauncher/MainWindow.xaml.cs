@@ -26,6 +26,8 @@ namespace MinimalGameLauncher
         private static readonly HttpClient _httpClient = new();
 
         private List<GameItem> _games = new();
+        private GameItem? _editingGame;
+        private bool _forceRefetchArt = false;
         private string _steamGridApiKey = string.Empty;
 
         private DispatcherTimer _gamepadTimer = null!;
@@ -193,13 +195,68 @@ namespace MinimalGameLauncher
         private void BtnAddGame_Click(object? sender, RoutedEventArgs? e)
         {
             PlayNavSound();
-            AddGameOverlay.Visibility = Visibility.Visible;
+            _editingGame = null;
+            _forceRefetchArt = false;
+
+            TxtEditorTitle.Text = "Add New Game";
+            BtnSaveGame.Content = "Save Game";
+            BtnRefetchArt.Visibility = Visibility.Collapsed;
 
             TxtGameName.Text = string.Empty;
             TxtGamePath.Text = string.Empty;
             TxtImagePath.Text = string.Empty;
             TxtHeroImagePath.Text = string.Empty;
 
+            ResetArtBrowseButtons();
+            AddGameOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void BtnEditGame_Click(object? sender, RoutedEventArgs? e)
+        {
+            if (_controllerSelectedIndex < 0 || _controllerSelectedIndex >= _games.Count)
+                return;
+
+            PlayNavSound();
+            _editingGame = _games[_controllerSelectedIndex];
+            _forceRefetchArt = false;
+
+            TxtEditorTitle.Text = "Edit Game";
+            BtnSaveGame.Content = "Save Changes";
+            BtnRefetchArt.Visibility = Visibility.Visible;
+            BtnRefetchArt.Content = "Re-fetch Art from SteamGridDB";
+
+            TxtGameName.Text = _editingGame.Title;
+            TxtGamePath.Text = _editingGame.ExecutablePath;
+            TxtImagePath.Text = _editingGame.ImagePath ?? string.Empty;
+            TxtHeroImagePath.Text = _editingGame.HeroImagePath ?? string.Empty;
+
+            ResetArtBrowseButtons();
+            if (!string.IsNullOrWhiteSpace(TxtImagePath.Text))
+            {
+                BtnBrowseImage.Content = "Cover Selected ✔";
+                BtnBrowseImage.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Colors.LimeGreen);
+            }
+            if (!string.IsNullOrWhiteSpace(TxtHeroImagePath.Text))
+            {
+                BtnBrowseHero.Content = "Banner Selected ✔";
+                BtnBrowseHero.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Colors.LimeGreen);
+            }
+
+            AddGameOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void BtnRefetchArt_Click(object sender, RoutedEventArgs e)
+        {
+            PlayNavSound();
+            _forceRefetchArt = true;
+            TxtImagePath.Text = string.Empty;
+            TxtHeroImagePath.Text = string.Empty;
+            ResetArtBrowseButtons();
+            BtnRefetchArt.Content = "Will Re-fetch on Save ✔";
+        }
+
+        private void ResetArtBrowseButtons()
+        {
             var defaultBrush = new System.Windows.Media.SolidColorBrush(
                 (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#A0AABF"));
 
@@ -274,25 +331,46 @@ namespace MinimalGameLauncher
         {
             if (string.IsNullOrWhiteSpace(TxtGamePath.Text)) return;
 
-            string finalTitle = string.IsNullOrWhiteSpace(TxtGameName.Text) ? "Unknown Game" : TxtGameName.Text;
-            string finalImagePath = TxtImagePath.Text;
-            bool needsDownload = string.IsNullOrWhiteSpace(finalImagePath);
+            string finalTitle = string.IsNullOrWhiteSpace(TxtGameName.Text) ? "Unknown Game" : TxtGameName.Text.Trim();
+            string finalImagePath = TxtImagePath.Text.Trim();
+            string finalHeroPath = string.IsNullOrWhiteSpace(TxtHeroImagePath.Text) ? finalImagePath : TxtHeroImagePath.Text.Trim();
+            bool needsDownload = _forceRefetchArt || string.IsNullOrWhiteSpace(finalImagePath);
 
-            var newGame = new GameItem
+            GameItem targetGame;
+
+            if (_editingGame != null)
             {
-                Title = finalTitle,
-                ExecutablePath = TxtGamePath.Text,
-                ImagePath = finalImagePath,
-                HeroImagePath = string.IsNullOrWhiteSpace(TxtHeroImagePath.Text) ? finalImagePath : TxtHeroImagePath.Text,
-                IsDownloading = needsDownload
-            };
+                targetGame = _editingGame;
+                targetGame.IsDownloading = needsDownload;
 
-            _libraryService.AddGame(_games, newGame);
+                _libraryService.UpdateGame(
+                    _games,
+                    targetGame.Id,
+                    finalTitle,
+                    TxtGamePath.Text,
+                    needsDownload ? null : finalImagePath,
+                    needsDownload ? null : finalHeroPath);
+            }
+            else
+            {
+                targetGame = new GameItem
+                {
+                    Title = finalTitle,
+                    ExecutablePath = TxtGamePath.Text.Trim(),
+                    ImagePath = finalImagePath,
+                    HeroImagePath = finalHeroPath,
+                    IsDownloading = needsDownload
+                };
+
+                _libraryService.AddGame(_games, targetGame);
+                _controllerSelectedIndex = _games.Count - 1;
+                foreach (var g in _games) g.IsSelected = false;
+                targetGame.IsSelected = true;
+            }
+
+            _editingGame = null;
+            _forceRefetchArt = false;
             AddGameOverlay.Visibility = Visibility.Collapsed;
-
-            _controllerSelectedIndex = _games.Count - 1;
-            foreach (var g in _games) g.IsSelected = false;
-            newGame.IsSelected = true;
 
             RefreshGrid();
             UpdateSelectedGameUI();
@@ -302,11 +380,12 @@ namespace MinimalGameLauncher
                 var (downloadedPoster, downloadedHero) = await _steamGridService.DownloadCoverArtAsync(finalTitle, _steamGridApiKey);
                 await Task.Delay(200);
 
-                newGame.ImagePath = downloadedPoster;
-                newGame.HeroImagePath = downloadedHero;
-                newGame.IsDownloading = false;
+                targetGame.ImagePath = downloadedPoster;
+                targetGame.HeroImagePath = downloadedHero;
+                targetGame.IsDownloading = false;
 
                 _libraryService.SaveGames(_games);
+                RefreshGrid();
                 UpdateSelectedGameUI();
             }
         }
@@ -332,6 +411,7 @@ namespace MinimalGameLauncher
             {
                 var selectedGame = _games[_controllerSelectedIndex];
                 TxtSelectedGameTitle.Text = selectedGame.Title;
+                BtnEditGame.Visibility = Visibility.Visible;
                 BtnRemoveGame.Visibility = Visibility.Visible;
 
                 string? heroPath = selectedGame.HeroImagePath;
@@ -342,6 +422,7 @@ namespace MinimalGameLauncher
                         var bitmap = new BitmapImage();
                         bitmap.BeginInit();
                         bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                        bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
                         bitmap.UriSource = new Uri(heroPath, UriKind.Absolute);
                         bitmap.EndInit();
                         HeroImage.Source = bitmap;
@@ -359,6 +440,7 @@ namespace MinimalGameLauncher
             else
             {
                 TxtSelectedGameTitle.Text = "Select a Game";
+                BtnEditGame.Visibility = Visibility.Collapsed;
                 BtnRemoveGame.Visibility = Visibility.Collapsed;
                 HeroImage.Source = null;
             }
@@ -405,8 +487,8 @@ namespace MinimalGameLauncher
                     if (_isTopMenuFocused)
                     {
                         _topMenuIndex++;
-                        if (_topMenuIndex == 1 && BtnRemoveGame.Visibility == Visibility.Collapsed) _topMenuIndex++;
-                        if (_topMenuIndex > 2) _topMenuIndex = 0;
+                        if (_topMenuIndex == 1 && BtnEditGame.Visibility == Visibility.Collapsed) _topMenuIndex += 2;
+                        if (_topMenuIndex > 3) _topMenuIndex = 0;
                         UpdateTopMenuVisuals();
                     }
                     else if (_games.Count > 0) UpdateSelection(1);
@@ -416,8 +498,8 @@ namespace MinimalGameLauncher
                     if (_isTopMenuFocused)
                     {
                         _topMenuIndex--;
-                        if (_topMenuIndex == 1 && BtnRemoveGame.Visibility == Visibility.Collapsed) _topMenuIndex--;
-                        if (_topMenuIndex < 0) _topMenuIndex = 2;
+                        if (_topMenuIndex == 2 && BtnRemoveGame.Visibility == Visibility.Collapsed) _topMenuIndex -= 2;
+                        if (_topMenuIndex < 0) _topMenuIndex = 3;
                         UpdateTopMenuVisuals();
                     }
                     else if (_games.Count > 0) UpdateSelection(-1);
@@ -427,8 +509,9 @@ namespace MinimalGameLauncher
                     if (_isTopMenuFocused)
                     {
                         if (_topMenuIndex == 0) BtnAddGame_Click(null, null);
-                        else if (_topMenuIndex == 1) BtnRemoveGame_Click(null, null);
-                        else if (_topMenuIndex == 2) BtnQuit_Click(null, null);
+                        else if (_topMenuIndex == 1) BtnEditGame_Click(null, null);
+                        else if (_topMenuIndex == 2) BtnRemoveGame_Click(null, null);
+                        else if (_topMenuIndex == 3) BtnQuit_Click(null, null);
                     }
                     else
                     {
@@ -436,8 +519,8 @@ namespace MinimalGameLauncher
                     }
                     break;
 
-                case GamepadAction.AddGame:
-                    BtnAddGame_Click(null, null);
+                case GamepadAction.EditGame:
+                    BtnEditGame_Click(null, null);
                     break;
             }
         }
@@ -445,17 +528,20 @@ namespace MinimalGameLauncher
         private void UpdateTopMenuVisuals()
         {
             PlayNavSound();
-            BtnAddGame.BorderBrush = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#2C3852"));
+            var defaultBorder = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#2C3852"));
+            BtnAddGame.BorderBrush = defaultBorder;
+            BtnEditGame.BorderBrush = defaultBorder;
             BtnRemoveGame.BorderBrush = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#5E2222"));
-            BtnQuit.BorderBrush = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#2C3852"));
+            BtnQuit.BorderBrush = defaultBorder;
 
             if (!_isTopMenuFocused) return;
 
             var highlightColor = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#00E5FF"));
 
             if (_topMenuIndex == 0) BtnAddGame.BorderBrush = highlightColor;
-            else if (_topMenuIndex == 1) BtnRemoveGame.BorderBrush = highlightColor;
-            else if (_topMenuIndex == 2) BtnQuit.BorderBrush = highlightColor;
+            else if (_topMenuIndex == 1) BtnEditGame.BorderBrush = highlightColor;
+            else if (_topMenuIndex == 2) BtnRemoveGame.BorderBrush = highlightColor;
+            else if (_topMenuIndex == 3) BtnQuit.BorderBrush = highlightColor;
         }
 
         private void UpdateSelection(int direction)
@@ -479,11 +565,16 @@ namespace MinimalGameLauncher
         private void LoadLibrary()
         {
             _games = _libraryService.LoadGames();
+            _libraryService.PruneMissingGames(_games);
 
             if (_games.Count > 0)
             {
                 _controllerSelectedIndex = 0;
                 _games[0].IsSelected = true;
+            }
+            else
+            {
+                _controllerSelectedIndex = -1;
             }
 
             RefreshGrid();

@@ -7,8 +7,28 @@ namespace MinimalGameLauncher.Models
     public class GameItem : INotifyPropertyChanged
     {
         public string Id { get; set; } = Guid.NewGuid().ToString();
-        public string Title { get; set; } = string.Empty;
-        public string ExecutablePath { get; set; } = string.Empty;
+
+        private string _title = string.Empty;
+        public string Title
+        {
+            get => _title;
+            set
+            {
+                _title = value;
+                OnPropertyChanged(nameof(Title));
+            }
+        }
+
+        private string _executablePath = string.Empty;
+        public string ExecutablePath
+        {
+            get => _executablePath;
+            set
+            {
+                _executablePath = value;
+                OnPropertyChanged(nameof(ExecutablePath));
+            }
+        }
 
         private string? _imagePath;
         public string? ImagePath

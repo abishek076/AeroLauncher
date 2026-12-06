@@ -45,7 +45,9 @@
                 <Button x:Name="BtnAddGame" Content="+ Add Game" Width="100" Height="35" Margin="0,0,10,0" 
                         Background="#1C2536" Foreground="#00E5FF" BorderThickness="1" BorderBrush="#2C3852" 
                         Cursor="Hand" Click="BtnAddGame_Click"/>
-
+                <Button x:Name="BtnEditGame" Content="Edit" Visibility="Collapsed" Width="100" Height="35" Margin="0,0,10,0" Padding="14,6"
+                        Background="#141B26" Foreground="#FFFFFF" BorderBrush="#2C3852" BorderThickness="1"
+                        Cursor="Hand" Click="BtnEditGame_Click"/>
                 <Button x:Name="BtnRemoveGame" Content="Remove Game" Width="100" Height="35" Margin="0,0,10,0" 
                         Background="#361C1C" Foreground="#FF4D4D" BorderThickness="1" BorderBrush="#522C2C" 
                         Visibility="Collapsed" Cursor="Hand" Click="BtnRemoveGame_Click"/>
@@ -208,6 +210,18 @@
                                 Foreground="#A0AABF" BorderThickness="0" Margin="0,0,10,0" Cursor="Hand" Click="BtnCancelOverlay_Click"/>
                         <Button x:Name="BtnSaveNewGame" Content="Save" Width="80" Height="35" Background="#00E5FF" 
                                 Foreground="#090D14" FontWeight="Bold" BorderThickness="0" Cursor="Hand" Click="BtnSaveNewGame_Click"/>
+                        <!-- Modal Title -->
+                        <TextBlock x:Name="TxtEditorTitle" Text="Add New Game" Foreground="#FFFFFF" FontSize="18" FontWeight="Bold" Margin="0,0,0,15"/>
+
+                        <!-- Place this right below your Browse Cover / Browse Hero buttons -->
+                        <Button x:Name="BtnRefetchArt" Content="Re-fetch Art from SteamGridDB" Height="30" Margin="0,0,0,15"
+                                Background="#1C2536" Foreground="#00E5FF" BorderBrush="#2C3852" BorderThickness="1"
+                                Cursor="Hand" Visibility="Collapsed" Click="BtnRefetchArt_Click"/>
+
+                        <!-- Save Button (keep Click="BtnSaveNewGame_Click") -->
+                        <Button x:Name="BtnSaveGame" Content="Save Game" Width="110" Height="30"
+                                Background="#00E5FF" Foreground="#090D14" FontWeight="Bold" BorderThickness="0"
+                                Click="BtnSaveNewGame_Click"/>
                     </StackPanel>
                 </StackPanel>
             </Border>
