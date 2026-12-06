@@ -4,6 +4,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using Xunit;
+using System.Threading.Tasks;
 
 namespace AeroLauncher.Tests
 {
@@ -120,6 +121,73 @@ namespace AeroLauncher.Tests
 
             Assert.Equal(LaunchStatus.Error, result.Status);
             Assert.Equal("Access denied by antivirus", result.ErrorMessage);
+        }
+
+        [Fact]
+        public void Launch_WhenSessionAlreadyActive_ReturnsAlreadyRunningAndBlocksSecondLaunch()
+        {
+            int launchCount = 0;
+
+            var service = new GameLauncherService(
+                processStarter: _ =>
+                {
+                    launchCount++;
+                    return null;
+                },
+                fileExists: _ => true,
+                isDirectoryProcessRunning: _ => true,
+                bootstrapGracePeriod: TimeSpan.Zero,
+                sessionPollInterval: TimeSpan.FromMilliseconds(50));
+
+            var game = new GameItem
+            {
+                Title = "Need for Speed",
+                ExecutablePath = @"D:\Games\NFS\speed.exe"
+            };
+
+            LaunchResult first = service.Launch(game);
+            LaunchResult second = service.Launch(game);
+            service.ForceEndSession();
+
+            Assert.Equal(LaunchStatus.Launched, first.Status);
+            Assert.Equal(LaunchStatus.AlreadyRunning, second.Status);
+            Assert.Equal(1, launchCount);
+        }
+
+        [Fact]
+        public async Task Launch_WhenChildProcessRunsInGameDirectory_WaitsBeforeFiringGameExited()
+        {
+            bool childProcessRunning = true;
+            var exitedTcs = new TaskCompletionSource<bool>();
+
+            var service = new GameLauncherService(
+                processStarter: _ => null,
+                fileExists: _ => true,
+                isDirectoryProcessRunning: _ => childProcessRunning,
+                bootstrapGracePeriod: TimeSpan.Zero,
+                sessionPollInterval: TimeSpan.FromMilliseconds(20));
+
+            service.GameExited += () => exitedTcs.TrySetResult(true);
+
+            var game = new GameItem
+            {
+                Title = "Bootstrapper Game",
+                ExecutablePath = @"D:\Games\ActionGame\launcher.exe"
+            };
+
+            LaunchResult result = service.Launch(game);
+            Assert.Equal(LaunchStatus.Launched, result.Status);
+
+            await Task.Delay(80);
+            Assert.False(exitedTcs.Task.IsCompleted);
+            Assert.True(service.IsSessionActive);
+
+            // Simulate the actual game process exiting
+            childProcessRunning = false;
+            bool exited = await exitedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.True(exited);
+            Assert.False(service.IsSessionActive);
         }
     }
 }

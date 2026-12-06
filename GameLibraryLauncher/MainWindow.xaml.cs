@@ -1,6 +1,5 @@
 ﻿using MinimalGameLauncher.Models;
 using MinimalGameLauncher.Services;
-using SharpDX.XInput;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -11,9 +10,9 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-
 
 namespace MinimalGameLauncher
 {
@@ -23,17 +22,15 @@ namespace MinimalGameLauncher
         private readonly SteamGridService _steamGridService;
         private readonly GameLauncherService _launcherService;
         private readonly UpdateService _updateService = new("https://github.com/abishek076/AeroLauncher");
+        private readonly GamepadService _gamepadService = new();
         private static readonly HttpClient _httpClient = new();
 
         private List<GameItem> _games = new();
         private string _steamGridApiKey = string.Empty;
 
-        private Controller _controller = null!;
         private DispatcherTimer _gamepadTimer = null!;
         private int _controllerSelectedIndex = -1;
-        private GamepadButtonFlags _previousButtons;
         private bool _isTopMenuFocused = false;
-        private bool _isGameRunning = false;
         private int _topMenuIndex = 0;
 
         private System.Windows.Forms.NotifyIcon _trayIcon = null!;
@@ -64,6 +61,37 @@ namespace MinimalGameLauncher
             SetupTrayAndAudio();
         }
 
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            _gamepadService.AttachWindow(hwnd);
+        }
+
+        protected override void OnDeactivated(EventArgs e)
+        {
+            base.OnDeactivated(e);
+            _gamepadTimer?.Stop();
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            if (!_launcherService.IsSessionActive && IsVisible)
+            {
+                _gamepadService.Resume();
+                _gamepadTimer?.Start();
+            }
+        }
+
+        private void SetupController()
+        {
+            _gamepadService.ActionTriggered += OnGamepadAction;
+            _gamepadTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            _gamepadTimer.Tick += (_, _) => _gamepadService.PollOnce();
+            _gamepadTimer.Start();
+        }
+
         private void SetupTrayAndAudio()
         {
             _trayIcon = new System.Windows.Forms.NotifyIcon
@@ -92,34 +120,6 @@ namespace MinimalGameLauncher
             }
         }
 
-        private void SyncGamepadState()
-        {
-            if (_controller != null && _controller.IsConnected)
-            {
-                _previousButtons = _controller.GetState().Gamepad.Buttons;
-            }
-            else
-            {
-                _previousButtons = GamepadButtonFlags.None;
-            }
-        }
-
-        protected override void OnDeactivated(EventArgs e)
-        {
-            base.OnDeactivated(e);
-            _gamepadTimer?.Stop();
-        }
-
-        protected override void OnActivated(EventArgs e)
-        {
-            base.OnActivated(e);
-            if (!_isGameRunning && IsVisible)
-            {
-                SyncGamepadState();
-                _gamepadTimer?.Start();
-            }
-        }
-
         private void PlayNavSound() { try { _navSound?.Play(); } catch { } }
         private void PlayLaunchSound() { try { _launchSound?.Play(); } catch { } }
 
@@ -127,14 +127,13 @@ namespace MinimalGameLauncher
         {
             Dispatcher.Invoke(() =>
             {
-                _isGameRunning = false;
+                _launcherService.ForceEndSession();
                 Show();
                 WindowState = WindowState.Maximized;
                 Activate();
                 _trayIcon.Visible = false;
 
-                // Resync current button state so holding A/B as the game exits does not trigger an action
-                SyncGamepadState();
+                _gamepadService.Resume();
                 _gamepadTimer?.Start();
             });
         }
@@ -365,61 +364,44 @@ namespace MinimalGameLauncher
             }
         }
 
-        private void SetupController()
+        private void OnGamepadAction(GamepadAction action)
         {
-            _controller = new Controller(UserIndex.One);
-            _gamepadTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-            _gamepadTimer.Tick += GamepadTimer_Tick;
-            _gamepadTimer.Start();
-        }
-
-        private void GamepadTimer_Tick(object? sender, EventArgs e)
-        {
-            if (!_controller.IsConnected) return;
-
-            if (_isGameRunning || !IsVisible || !IsActive || WindowState == WindowState.Minimized)
-            {
-                SyncGamepadState();
-                return;
-            }
-
-            var gamepad = _controller.GetState().Gamepad;
-            var currentButtons = gamepad.Buttons;
-
-            if (currentButtons.HasFlag(GamepadButtonFlags.Start) && !_previousButtons.HasFlag(GamepadButtonFlags.Start))
+            if (action == GamepadAction.Settings)
             {
                 if (SettingsOverlay.Visibility == Visibility.Visible) SettingsOverlay.Visibility = Visibility.Collapsed;
                 else BtnSettings_Click(null, null);
+                return;
             }
 
-            if (currentButtons.HasFlag(GamepadButtonFlags.B) && !_previousButtons.HasFlag(GamepadButtonFlags.B))
+            if (action == GamepadAction.Back)
             {
                 AddGameOverlay.Visibility = Visibility.Collapsed;
                 SettingsOverlay.Visibility = Visibility.Collapsed;
+                return;
             }
 
-            if (AddGameOverlay.Visibility == Visibility.Collapsed && SettingsOverlay.Visibility == Visibility.Collapsed)
+            if (AddGameOverlay.Visibility == Visibility.Visible || SettingsOverlay.Visibility == Visibility.Visible)
+                return;
+
+            switch (action)
             {
-                if (currentButtons.HasFlag(GamepadButtonFlags.DPadUp) && !_previousButtons.HasFlag(GamepadButtonFlags.DPadUp) && !_isTopMenuFocused)
-                {
+                case GamepadAction.NavigateUp when !_isTopMenuFocused:
                     PlayNavSound();
                     _isTopMenuFocused = true;
                     foreach (var game in _games) game.IsSelected = false;
                     UpdateTopMenuVisuals();
-                }
+                    break;
 
-                if (currentButtons.HasFlag(GamepadButtonFlags.DPadDown) && !_previousButtons.HasFlag(GamepadButtonFlags.DPadDown) && _isTopMenuFocused && _games.Count > 0)
-                {
+                case GamepadAction.NavigateDown when _isTopMenuFocused && _games.Count > 0:
                     PlayNavSound();
                     _isTopMenuFocused = false;
                     UpdateTopMenuVisuals();
                     if (_controllerSelectedIndex < 0) _controllerSelectedIndex = 0;
                     _games[_controllerSelectedIndex].IsSelected = true;
                     UpdateSelectedGameUI();
-                }
+                    break;
 
-                if (currentButtons.HasFlag(GamepadButtonFlags.DPadRight) && !_previousButtons.HasFlag(GamepadButtonFlags.DPadRight))
-                {
+                case GamepadAction.NavigateRight:
                     if (_isTopMenuFocused)
                     {
                         _topMenuIndex++;
@@ -428,10 +410,9 @@ namespace MinimalGameLauncher
                         UpdateTopMenuVisuals();
                     }
                     else if (_games.Count > 0) UpdateSelection(1);
-                }
+                    break;
 
-                if (currentButtons.HasFlag(GamepadButtonFlags.DPadLeft) && !_previousButtons.HasFlag(GamepadButtonFlags.DPadLeft))
-                {
+                case GamepadAction.NavigateLeft:
                     if (_isTopMenuFocused)
                     {
                         _topMenuIndex--;
@@ -440,10 +421,9 @@ namespace MinimalGameLauncher
                         UpdateTopMenuVisuals();
                     }
                     else if (_games.Count > 0) UpdateSelection(-1);
-                }
+                    break;
 
-                if (currentButtons.HasFlag(GamepadButtonFlags.A) && !_previousButtons.HasFlag(GamepadButtonFlags.A))
-                {
+                case GamepadAction.Confirm:
                     if (_isTopMenuFocused)
                     {
                         if (_topMenuIndex == 0) BtnAddGame_Click(null, null);
@@ -454,15 +434,12 @@ namespace MinimalGameLauncher
                     {
                         BtnPlayGame_Click(null, null);
                     }
-                }
+                    break;
 
-                if (currentButtons.HasFlag(GamepadButtonFlags.Y) && !_previousButtons.HasFlag(GamepadButtonFlags.Y))
-                {
+                case GamepadAction.AddGame:
                     BtnAddGame_Click(null, null);
-                }
+                    break;
             }
-
-            _previousButtons = currentButtons;
         }
 
         private void UpdateTopMenuVisuals()
@@ -567,7 +544,7 @@ namespace MinimalGameLauncher
 
         private void BtnPlayGame_Click(object? sender, RoutedEventArgs? e)
         {
-            if (_isGameRunning || _games.Count == 0 || _controllerSelectedIndex < 0 || _controllerSelectedIndex >= _games.Count)
+            if (_games.Count == 0 || _controllerSelectedIndex < 0 || _controllerSelectedIndex >= _games.Count)
                 return;
 
             var selectedGame = _games[_controllerSelectedIndex];
@@ -575,11 +552,14 @@ namespace MinimalGameLauncher
 
             if (result.Status == LaunchStatus.Launched)
             {
-                _isGameRunning = true;
-                _gamepadTimer?.Stop();
                 PlayLaunchSound();
-                Hide();
-                _trayIcon.Visible = true;
+                if (result.TracksSession)
+                {
+                    _gamepadService.Suspend();
+                    _gamepadTimer?.Stop();
+                    Hide();
+                    _trayIcon.Visible = true;
+                }
             }
             else if (result.Status == LaunchStatus.Error)
             {
