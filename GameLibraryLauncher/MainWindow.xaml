@@ -52,7 +52,7 @@
                         Background="#361C1C" Foreground="#FF4D4D" BorderThickness="1" BorderBrush="#522C2C" 
                         Visibility="Collapsed" Cursor="Hand" Click="BtnRemoveGame_Click"/>
             </StackPanel>
-            
+
             <TextBlock Text="Abishek's Games" Foreground="#FFFFFF" FontSize="26" FontWeight="Heavy" 
                        HorizontalAlignment="Center" VerticalAlignment="Center">
                 <TextBlock.Effect>
@@ -154,9 +154,9 @@
 
         <!-- Add Game Overlay -->
         <Grid x:Name="AddGameOverlay" Background="#D9090D14" Visibility="Collapsed" Panel.ZIndex="200">
-            <Border Width="400" Height="270" Background="#141B26" CornerRadius="12" BorderBrush="#2C3852" BorderThickness="1">
+            <Border Width="400" Height="300" Background="#141B26" CornerRadius="12" BorderBrush="#2C3852" BorderThickness="1">
                 <StackPanel Margin="20" VerticalAlignment="Center">
-                    <TextBlock Text="Add New Game" Foreground="#FFFFFF" FontSize="20" FontWeight="Bold" Margin="0,0,0,20"/>
+                    <TextBlock x:Name="TxtEditorTitle" Text="Add New Game" Foreground="#FFFFFF" FontSize="18" FontWeight="Bold" Margin="0,0,0,15"/>
 
                     <!-- Game Name Input with Custom Placeholder -->
                     <Grid Margin="0,0,0,15">
@@ -204,21 +204,13 @@
                         <Button x:Name="BtnBrowseHero" Grid.Column="2" Content="Browse Hero Banner..." Height="30" Background="#1C2536" 
                                 Foreground="#A0AABF" BorderBrush="#2C3852" BorderThickness="1" Cursor="Hand" Click="BtnBrowseHero_Click"/>
                     </Grid>
+                    <Button x:Name="BtnRefetchArt" Content="Re-fetch Art from Steam" Height="30" Margin="0,0,0,15"
+                            Background="#1C2536" Foreground="#00E5FF" BorderBrush="#2C3852" BorderThickness="1"
+                            Cursor="Hand" Visibility="Collapsed" Click="BtnRefetchArt_Click"/>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button x:Name="BtnCancelOverlay" Content="Cancel" Width="80" Height="35" Background="Transparent" 
                                 Foreground="#A0AABF" BorderThickness="0" Margin="0,0,10,0" Cursor="Hand" Click="BtnCancelOverlay_Click"/>
-                        <Button x:Name="BtnSaveNewGame" Content="Save" Width="80" Height="35" Background="#00E5FF" 
-                                Foreground="#090D14" FontWeight="Bold" BorderThickness="0" Cursor="Hand" Click="BtnSaveNewGame_Click"/>
-                        <!-- Modal Title -->
-                        <TextBlock x:Name="TxtEditorTitle" Text="Add New Game" Foreground="#FFFFFF" FontSize="18" FontWeight="Bold" Margin="0,0,0,15"/>
-
-                        <!-- Place this right below your Browse Cover / Browse Hero buttons -->
-                        <Button x:Name="BtnRefetchArt" Content="Re-fetch Art from SteamGridDB" Height="30" Margin="0,0,0,15"
-                                Background="#1C2536" Foreground="#00E5FF" BorderBrush="#2C3852" BorderThickness="1"
-                                Cursor="Hand" Visibility="Collapsed" Click="BtnRefetchArt_Click"/>
-
-                        <!-- Save Button (keep Click="BtnSaveNewGame_Click") -->
                         <Button x:Name="BtnSaveGame" Content="Save Game" Width="110" Height="30"
                                 Background="#00E5FF" Foreground="#090D14" FontWeight="Bold" BorderThickness="0"
                                 Click="BtnSaveNewGame_Click"/>
